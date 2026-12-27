@@ -233,6 +233,38 @@ func TestAWSPairs(t *testing.T) {
 	}
 }
 
+func TestRulesAndInstallHookErrorPaths(t *testing.T) {
+	if code, _, errs := runCLI("rules", "--format", "xml"); code != exitError || !strings.Contains(errs, `unknown format "xml"`) {
+		t.Fatalf("rules --format xml: exit %d, stderr %q", code, errs)
+	}
+	if code, _, errs := runCLI("rules", "--nope"); code != exitError || errs == "" {
+		t.Fatalf("rules --nope: exit %d, stderr %q", code, errs)
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	if code, _, errs := runCLI("install-hook", t.TempDir()); code != exitError || !strings.Contains(errs, "is not a git repository") {
+		t.Fatalf("install-hook outside a repository: exit %d, stderr %q", code, errs)
+	}
+	dir := t.TempDir()
+	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	hooks := filepath.Join(dir, ".git", "hooks")
+	if err := os.RemoveAll(hooks); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hooks, []byte("not a directory\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := runCLI("install-hook", dir); code != exitError || errs == "" {
+		t.Fatalf("install-hook with a file at .git/hooks: exit %d, stderr %q", code, errs)
+	}
+	if got, err := os.ReadFile(hooks); err != nil || string(got) != "not a directory\n" {
+		t.Fatalf(".git/hooks file changed: %q, %v", got, err)
+	}
+}
+
 func TestMissingConfigIsAnError(t *testing.T) {
 	dir, _ := leakyDir(t)
 	code, _, errOut := runCLI("scan", "--no-git", "--config", filepath.Join(dir, "no-such.json"), dir)
