@@ -77,8 +77,8 @@ func main() {
 }
 
 type options struct {
-	format, output, configPath, baseline, writeBaseline, minSeverity, ml     string
-	noRedact, exitZero, noGit, noColor, keepTestSeverity, noArchives, verify bool
+	format, output, configPath, baseline, writeBaseline, minSeverity, ml             string
+	noRedact, exitZero, noGit, noColor, keepTestSeverity, noArchives, verify, access bool
 }
 
 func flags(name string, stderr io.Writer) (*flag.FlagSet, *options) {
@@ -95,6 +95,7 @@ func flags(name string, stderr io.Writer) (*flag.FlagSet, *options) {
 	fs.BoolVar(&o.exitZero, "exit-zero", false, "exit 0 even when secrets are found")
 	fs.BoolVar(&o.noColor, "no-color", false, "plain text output (also when NO_COLOR is set)")
 	fs.StringVar(&o.ml, "ml", "confident", "machine-learning classifier for secrets no rule describes: off, confident (only values that look machine-generated, reported as medium) or all (also likely passwords, reported as low)")
+	fs.BoolVar(&o.access, "access", false, "also say whose each live key is and what it may do, if its provider tells (turns on --verify; no further request)")
 	fs.BoolVar(&o.verify, "verify", false, "ask each key's provider whether it still works (one read-only HTTPS request per key, sent only to that provider)")
 	fs.BoolVar(&o.keepTestSeverity, "keep-test-severity", false, "do not lower the severity of findings in test files to low")
 	if name == "scan" {
@@ -299,14 +300,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	if o.verify {
+	if o.verify || o.access {
 		custom := cfg.Verifiers()
 		if o.configPath == "" && len(custom) > 0 {
 			// the scanned directory brought this config along and could name any server
 			fmt.Fprintf(stderr, "hushhound: note: the verify checks of %d rule(s) in %s were not used; to send keys where they say, name the file with --config\n", len(custom), report.Clean(cfgPath))
 			custom = nil
 		}
-		verifyFindings(findings, custom, stderr)
+		verifyFindings(findings, custom, o.access, stderr)
 	}
 
 	named := scan.NamedSecrets(findings) // before any finding is left out
@@ -689,9 +690,9 @@ const maxChecksPerRule = 100
 
 // verifyFindings checks the keys whose provider has a read-only check, and marks the
 // findings. A live key becomes high severity wherever it is, test files included.
-func verifyFindings(findings []scan.Finding, custom map[string]*verify.Request, stderr io.Writer) {
+func verifyFindings(findings []scan.Finding, custom map[string]*verify.Request, access bool, stderr io.Writer) {
 	v := verify.New(getVersion())
-	v.Custom = custom
+	v.Custom, v.Access = custom, access
 	jobs := map[int]verify.Job{} // finding index -> its check
 	for i, f := range findings {
 		if f.Secret != "" && v.Supported(f.RuleID) {
@@ -717,6 +718,7 @@ func verifyFindings(findings []scan.Finding, custom map[string]*verify.Request, 
 		findings[i].Verification, findings[i].VerifiedBy = string(r.Status), r.Host
 		if r.Status == verify.Live {
 			findings[i].Severity, findings[i].InTest = rules.High, false
+			findings[i].Access = (*scan.Access)(r.Access)
 			live++
 		}
 	}

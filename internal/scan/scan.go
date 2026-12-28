@@ -64,17 +64,26 @@ type Finding struct {
 	// Encoding says how the secret was hidden: base64, or split for "abc" + "def".
 	Encoding string `json:"encoding,omitempty"`
 	// Verification is the provider's answer with --verify: live, rejected or unknown.
-	Verification string  `json:"verification,omitempty"`
-	VerifiedBy   string  `json:"verified_by,omitempty"`
-	encoded      string  // the text as it appears on the line, when Encoding is set
-	start        int     // byte offset on the line, or -1 if the value is not there as such
-	key          string  // a hash of the value, for telling repeats apart; never written out
-	strong       bool    // nobody can guess the value, so its hash may be its fingerprint
-	peers        *[]peer // if not strong: all findings in the same place, this one included
-	name         string  // the name the value is assigned to, such as API_KEY, if it has one
-	Commit       string  `json:"commit,omitempty"`
-	Author       string  `json:"author,omitempty"`
-	Date         string  `json:"date,omitempty"`
+	Verification string `json:"verification,omitempty"`
+	VerifiedBy   string `json:"verified_by,omitempty"`
+	// Access says whose a live key is and what it may do, with --access.
+	Access  *Access `json:"access,omitempty"`
+	encoded string  // the text as it appears on the line, when Encoding is set
+	start   int     // byte offset on the line, or -1 if the value is not there as such
+	key     string  // a hash of the value, for telling repeats apart; never written out
+	strong  bool    // nobody can guess the value, so its hash may be its fingerprint
+	peers   *[]peer // if not strong: all findings in the same place, this one included
+	name    string  // the name the value is assigned to, such as API_KEY, if it has one
+	Commit  string  `json:"commit,omitempty"`
+	Author  string  `json:"author,omitempty"`
+	Date    string  `json:"date,omitempty"`
+}
+
+// Access is what a provider told about a live key. The values are the provider's, not checked.
+type Access struct {
+	Account     string   `json:"account,omitempty"`
+	Permissions []string `json:"permissions,omitempty"`
+	Expires     string   `json:"expires,omitempty"`
 }
 
 // valueKey identifies a value so that repeats of it are reported once. It stays in memory:

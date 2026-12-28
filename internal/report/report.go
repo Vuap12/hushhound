@@ -48,6 +48,9 @@ func Text(w io.Writer, findings []scan.Finding, o Options) error {
 		if f.Verification != "" {
 			fmt.Fprintf(w, "    verified:    %s\n", verification(f))
 		}
+		for _, line := range accessLines(f) {
+			fmt.Fprintf(w, "    %-12s %s\n", line[0]+":", line[1])
+		}
 		if f.Occurrences > 1 {
 			fmt.Fprintf(w, "    occurrences: %d in this file, lines %s\n", f.Occurrences, lineList(f.Lines))
 		}
@@ -286,7 +289,7 @@ func GitHub(w io.Writer, findings []scan.Finding) error {
 			msg += " added in " + f.Commit
 		}
 		if f.Verification != "" {
-			msg += "; " + verification(f)
+			msg += "; " + verification(f) + accessText(f)
 		}
 		if _, err := fmt.Fprintf(w, "::%s %s::%s\n", cmd, props, escMsg(msg)); err != nil {
 			return err
@@ -325,7 +328,7 @@ func Markdown(w io.Writer, findings []scan.Finding) error {
 		}
 		desc := Clean(f.Description)
 		if f.Verification != "" {
-			desc += ", " + verification(f)
+			desc += ", " + verification(f) + accessText(f)
 		}
 		if _, err := fmt.Fprintf(w, "| %s | `%s` | %s (`%s`) | %s | %s |\n",
 			strings.ToUpper(string(f.Severity)), cell(loc), markdownText(desc), cell(f.RuleID), secret, commit); err != nil {
@@ -360,6 +363,34 @@ func verification(f scan.Finding) string {
 		return "rejected by " + f.VerifiedBy + " (revoked, expired, or valid only on another server)"
 	}
 	return "could not check (" + f.VerifiedBy + ")"
+}
+
+// accessLines names what --access found out, as pairs of label and text. The text is the
+// provider's and anyone may have chosen it, such as the name of a workspace.
+func accessLines(f scan.Finding) (out [][2]string) {
+	a := f.Access
+	if a == nil {
+		return nil
+	}
+	const most = 12
+	may := strings.Join(a.Permissions[:min(len(a.Permissions), most)], ", ")
+	if n := len(a.Permissions) - most; n > 0 {
+		may += fmt.Sprintf(" and %d more", n)
+	}
+	for _, line := range [][2]string{{"account", a.Account}, {"access", may}, {"expires", a.Expires}} {
+		if line[1] != "" {
+			out = append(out, [2]string{line[0], Clean(line[1])})
+		}
+	}
+	return out
+}
+
+func accessText(f scan.Finding) string {
+	var b strings.Builder
+	for _, line := range accessLines(f) {
+		b.WriteString("; " + line[0] + ": " + line[1])
+	}
+	return b.String()
 }
 
 // codeText makes text safe inside a Markdown code span in a table cell: it cannot end the span,

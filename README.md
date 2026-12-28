@@ -158,6 +158,7 @@ hushhound history --format sarif --output leaks.sarif  # for GitHub code scannin
 hushhound history --format csv --output leaks.csv      # for a spreadsheet
 hushhound scan --ml all                                # audit: also likely passwords, as low
 hushhound scan --verify                                # ask providers which keys still work
+hushhound scan --access                                # and whose they are and what they may do
 docker save myapp -o image.tar && hushhound scan image.tar   # every layer of an image
 ```
 
@@ -177,6 +178,7 @@ docker save myapp -o image.tar && hushhound scan image.tar   # every layer of an
 | `--no-git` | `scan` only: walk the directory instead of asking git which files to scan |
 | `--no-color` | Plain text output (also when `NO_COLOR` is set) |
 | `--keep-test-severity` | Do not lower findings in test files to `low` |
+| `--access` | Also say [whose each live key is and what it may do](#whose-key-is-it); turns on `--verify` |
 | `--verify` | Ask each key's provider whether it still works (see [Checking keys](#checking-keys-with---verify)); a live key becomes `high` |
 | `--no-archives` | `scan` only: skip zip, jar, tar and gzip files instead of opening them |
 | `--ml` | Classifier: `confident` (default; machine-generated-looking values, `medium`), `all` (also likely passwords, `low`; for audits) or `off` |
@@ -197,6 +199,35 @@ hushhound says how many were not sent or got no answer. The answer is one of:
 - **rejected**: refused. Usually revoked or expired, but a key for a self-hosted GitLab or
   GitHub Enterprise server is refused by the public one too, so the severity stays.
 - **unknown**: no answer (network, rate limit, server error).
+
+#### Whose key is it?
+
+`--access` adds what the provider said about a live key, so that you know whom to call and what to revoke first:
+
+```
+    verified:    LIVE: api.github.com accepted this key; revoke it now
+    account:     octo-org-bot
+    access:      repo, workflow, admin:org
+    expires:     2027-03-01 09:00:00 UTC
+```
+
+It sends **no further request**: this is read from the answer that `--verify` gets anyway. How much there is depends on
+the provider:
+
+| Provider | Shown |
+| --- | --- |
+| GitHub | user, scopes (classic and OAuth tokens), expiry |
+| AWS | ARN of the user or role, and whether it is the root user |
+| Slack | user, workspace, scopes |
+| Hugging Face | user, role or fine-grained permissions |
+| SendGrid | scopes |
+| Stripe, OpenRouter | live or test mode; credits left |
+| Discord, Mailgun | server and channel; domains |
+| GitLab, npm, Notion, Telegram, DigitalOcean, Replicate, Postman, OpenAI, Anthropic | user, workspace, team or organization |
+
+Groq, xAI, Linear and your own rules' checks tell nothing. An empty list does not mean that the key can do nothing.
+The text, JSON, Markdown and GitHub reports hold it; SARIF and CSV do not. E-mail addresses are masked, but account names
+are not: think of that before you use `--access` in the public log of a CI job.
 
 It is off by default, and the GitHub Action never turns it on by itself: checking sends each
 key over the network and leaves an entry in the provider's logs. Keys that need a value
