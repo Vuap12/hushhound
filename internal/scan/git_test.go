@@ -248,3 +248,35 @@ func TestStagedRenameToRiskyName(t *testing.T) {
 		})
 	}
 }
+
+// Replacing only the top of a key leaves its END line outside the diff hunk, so the finding
+// is still pending when the next (older) commit's header arrives. It belongs to the commit
+// that replaced the key, not to that older one.
+func TestHistoryReplacedPrivateKeyKeepsItsCommit(t *testing.T) {
+	dir := newRepo(t)
+	write(t, dir, "key.pem", pemKey("", keyBody(1, 12)...))
+	commit(t, dir, "old key")
+	old := git(t, dir, "rev-parse", "HEAD")
+
+	body := keyBody(1, 12)
+	body[0] = td.Rand(999, 64, td.Alnum+"+/")
+	write(t, dir, "key.pem", pemKey("", body...))
+	commit(t, dir, "replace key")
+	replaced := git(t, dir, "rev-parse", "HEAD")
+
+	fs, err := scanner(t, nil).ScanHistory(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := onlyRule(fs, "private-key")
+	if len(keys) != 2 {
+		t.Fatalf("got %d private keys, want 2: %+v", len(keys), keys)
+	}
+	commits := map[string]bool{}
+	for _, f := range keys {
+		commits[f.Commit] = true
+	}
+	if !commits[old] || !commits[replaced] {
+		t.Errorf("private keys attributed to commits %v, want %s and %s", commits, old, replaced)
+	}
+}

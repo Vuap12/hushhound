@@ -479,12 +479,12 @@ func (s *Scanner) scanDiff(r io.Reader, withCommits bool) ([]Finding, error) {
 		line = strings.TrimSuffix(line, "\n")
 		switch {
 		case withCommits && strings.HasPrefix(line, header):
+			endFile() // a finding still pending belongs to the commit before this header
 			parts := strings.SplitN(strings.TrimPrefix(line, header), "\x00", 3)
 			cur = commitInfo{}
 			if len(parts) == 3 {
 				cur = commitInfo{parts[0], parts[1], parts[2]}
 			}
-			endFile()
 			file, skip, inHeader = "", true, false
 		case strings.HasPrefix(line, "diff --git "):
 			endFile()
