@@ -60,3 +60,24 @@ func TestFailedWriteKeepsTheOldFile(t *testing.T) {
 		t.Errorf("%d files left behind", len(files)-1)
 	}
 }
+
+func TestWriteKeepsThePermissionsOfTheFileItReplaces(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix permissions here")
+	}
+	dir := t.TempDir()
+	out := filepath.Join(dir, "report")
+	if err := safefile.Write(out, true, text("old")); err != nil {
+		t.Fatal(err)
+	}
+	// A later, non-private rewrite must not widen a private file.
+	if err := safefile.Write(out, false, text("new")); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(out); info.Mode().Perm() != 0o600 {
+		t.Errorf("rewriting widened the file to mode %v", info.Mode())
+	}
+	if content(t, out) != "new" {
+		t.Error("the new content is not there")
+	}
+}
