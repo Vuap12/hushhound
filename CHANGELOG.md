@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.19.0] — 2026-12-28
+
+New options only. What is found does not change, and neither do existing baselines.
+
 ### Added
 - **Whose key is it?** `scan --access` says whose each live key is and what it may do: GitHub and Slack scopes, the
   AWS user, SendGrid and Hugging Face permissions and more. It reads the answer that `--verify` gets anyway and
