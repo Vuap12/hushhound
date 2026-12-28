@@ -1,5 +1,5 @@
 // Package verify asks a provider whether a found key still works. It is off unless the user
-// passes --verify. Each check is one read-only request to the provider's own HTTPS API,
+// passes --verify. A custom rule can bring its own check (Request). Each built-in check is one read-only request to the provider's own HTTPS API,
 // carrying the key exactly as the provider expects it; nothing is created, changed or sent,
 // and the response body is read only for the few APIs that answer 200 to a bad key.
 package verify
@@ -152,6 +152,8 @@ type Verifier struct {
 	Client    *http.Client
 	UserAgent string
 	Workers   int
+	// Custom holds the checks of the user's own rules, by rule ID.
+	Custom map[string]*Request
 }
 
 // New returns a verifier with a 10-second timeout per request.
@@ -166,10 +168,18 @@ func New(version string) *Verifier {
 // A key goes only to the URL its check names: a redirect could send it elsewhere.
 func noRedirects(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
+// Supported reports whether this verifier can check a job for this rule ID.
+func (v *Verifier) Supported(ruleID string) bool {
+	return Supported(ruleID) || v.Custom[ruleID] != nil
+}
+
 // Check asks the provider of ruleID about key.
 func (v *Verifier) Check(ctx context.Context, ruleID, key string) Result {
 	if ruleID == AWSPair {
 		return v.checkAWS(ctx, key)
+	}
+	if r := v.Custom[ruleID]; r != nil {
+		return v.custom(ctx, r, key)
 	}
 	c, ok := checks[ruleID]
 	if !ok {
@@ -239,7 +249,7 @@ func (v *Verifier) CheckAll(ctx context.Context, jobs []Job) map[Job]Result {
 	out := map[Job]Result{}
 	var todo []Job
 	for _, j := range jobs {
-		if _, seen := out[j]; !seen && Supported(j.RuleID) {
+		if _, seen := out[j]; !seen && v.Supported(j.RuleID) {
 			out[j] = Result{}
 			todo = append(todo, j)
 		}

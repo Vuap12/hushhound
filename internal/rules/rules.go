@@ -46,6 +46,8 @@ type Rule struct {
 	Entropy bool
 	// Check, if set, must return true for the match to count (checksums, structure).
 	Check func(secret string) bool
+	// When, if set, is a custom rule's own condition on a match and the line and file it is in.
+	When func(secret, line, path string) bool
 	// Reject, if set, drops a match when the whole matched text matches it (a password in a
 	// URL that points at localhost, say).
 	Reject *regexp.Regexp

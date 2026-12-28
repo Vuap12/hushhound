@@ -300,7 +300,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if o.verify {
-		verifyFindings(findings, stderr)
+		custom := cfg.Verifiers()
+		if o.configPath == "" && len(custom) > 0 {
+			// the scanned directory brought this config along and could name any server
+			fmt.Fprintf(stderr, "hushhound: note: the verify checks of %d rule(s) in %s were not used; to send keys where they say, name the file with --config\n", len(custom), report.Clean(cfgPath))
+			custom = nil
+		}
+		verifyFindings(findings, custom, stderr)
 	}
 
 	named := scan.NamedSecrets(findings) // before any finding is left out
@@ -683,10 +689,12 @@ const maxChecksPerRule = 100
 
 // verifyFindings checks the keys whose provider has a read-only check, and marks the
 // findings. A live key becomes high severity wherever it is, test files included.
-func verifyFindings(findings []scan.Finding, stderr io.Writer) {
+func verifyFindings(findings []scan.Finding, custom map[string]*verify.Request, stderr io.Writer) {
+	v := verify.New(getVersion())
+	v.Custom = custom
 	jobs := map[int]verify.Job{} // finding index -> its check
 	for i, f := range findings {
-		if f.Secret != "" && verify.Supported(f.RuleID) {
+		if f.Secret != "" && v.Supported(f.RuleID) {
 			jobs[i] = verify.Job{RuleID: f.RuleID, Key: f.Secret}
 		}
 	}
@@ -699,7 +707,7 @@ func verifyFindings(findings []scan.Finding, stderr io.Writer) {
 	list, left := chooseChecks(findings, jobs)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	results := verify.New(getVersion()).CheckAll(ctx, list)
+	results := v.CheckAll(ctx, list)
 	live := 0
 	for i, j := range jobs {
 		r := results[j]

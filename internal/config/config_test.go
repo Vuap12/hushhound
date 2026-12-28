@@ -43,6 +43,11 @@ func TestMistakesAreErrors(t *testing.T) {
 		`{"allow": {"regexes": ["."]}}`, `{"allow": {"regexes": [".+"]}}`, `{"allow": {"regexes": [".{8,}"]}}`, `{"allow": {"regexes": ["(?i)[a-z0-9]"]}}`,
 		// ids end up in every report, Markdown included
 		"{\"rules\": [{\"id\": \"x`](https://evil.example)\", \"regex\": \"zz\"}]}",
+		// conditions and checks are read when the config is
+		`{"rules": [{"id": "a", "regex": "zz", "when": "entropy(secret)"}]}`,
+		`{"rules": [{"id": "a", "regex": "zz", "when": "status == 200"}]}`,
+		`{"rules": [{"id": "a", "regex": "zz", "verify": {"url": "http://a.example/{secret}", "live": "true"}}]}`,
+		`{"rules": [{"id": "a", "regex": "zz", "verify": {"url": "https://a.example/{secret}"}}]}`,
 		`{"rules": [{"id": "a b", "regex": "zz"}]}`, `{"rules": [{"id": "", "regex": "zz"}]}`,
 	} {
 		if load(t, text) == nil {
@@ -52,6 +57,7 @@ func TestMistakesAreErrors(t *testing.T) {
 	for _, text := range []string{
 		`{}`, `{"disable": ["jwt", "ml-secret", "dotenv-file", "a"], "rules": [{"id": "a", "regex": "zz", "severity": "HIGH"}]}` + "\n",
 		"\ufeff" + `{"disable": ["jwt"], "allow": {"paths": ["docs/", "**/x"], "regexes": ["^sk_test_"]}}`,
+		`{"rules": [{"id": "a", "regex": "zz", "when": "entropy(secret) > 3 && !ends_with(path, '.md')", "verify": {"url": "https://a.example/{secret}", "live": "status == 200"}}]}`,
 		`{"allow": {"paths": ["*.md", "docs/**", "**/testdata/"]}, "rules": [{"id": "corp.api-key_v2", "regex": "zz"}]}`,
 	} {
 		if err := load(t, text); err != nil {
@@ -71,5 +77,26 @@ func TestDisablingEveryRuleIsAnError(t *testing.T) {
 	}
 	if err := load(t, `{"disable": `+string(list)+`, "rules": [{"id": "corp", "regex": "corp_[a-z]+"}]}`); err != nil {
 		t.Errorf("a custom rule is left: %v", err)
+	}
+}
+
+func TestVerifiersOfRulesThatAreOn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), config.FileName)
+	text := `{"disable": ["b"], "rules": [
+		{"id": "a", "regex": "aa", "verify": {"url": "https://a.example/{secret}", "live": "status == 200"}},
+		{"id": "b", "regex": "bb", "verify": {"url": "https://b.example/{secret}", "live": "status == 200"}},
+		{"id": "c", "regex": "cc"}]}`
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.Rules(); err != nil {
+		t.Fatal(err)
+	}
+	if v := c.Verifiers(); len(v) != 1 || v["a"] == nil {
+		t.Errorf("verifiers: %v", v)
 	}
 }
