@@ -1,7 +1,7 @@
 // Package verify asks a provider whether a found key still works. It is off unless the user
 // passes --verify. A custom rule can bring its own check (Request). Each built-in check is one read-only request to the provider's own HTTPS API,
 // carrying the key exactly as the provider expects it; nothing is created, changed or sent,
-// and the response body is read only for the few APIs that answer 200 to a bad key.
+// and the response is read only to tell a good key from a bad one and, with --access, whose it is.
 package verify
 
 import (
@@ -34,6 +34,8 @@ type Result struct {
 	Status Status
 	Host   string
 	Detail string
+	// Access is set for a live key if the verifier was asked for it and the provider told.
+	Access *Access
 }
 
 type check struct {
@@ -152,6 +154,8 @@ type Verifier struct {
 	Client    *http.Client
 	UserAgent string
 	Workers   int
+	// Access asks for Result.Access. It sends nothing more.
+	Access bool
 	// Custom holds the checks of the user's own rules, by rule ID.
 	Custom map[string]*Request
 }
@@ -226,7 +230,11 @@ func (v *Verifier) Check(ctx context.Context, ruleID, key string) Result {
 		if c.ok != nil && !c.ok(b) {
 			return Result{Status: Rejected, Host: u.Host, Detail: "refused"}
 		}
-		return Result{Status: Live, Host: u.Host, Detail: fmt.Sprintf("HTTP %d", resp.StatusCode)}
+		r := Result{Status: Live, Host: u.Host, Detail: fmt.Sprintf("HTTP %d", resp.StatusCode)}
+		if v.Access {
+			r.Access = readAccess(ruleID, key, resp.Header, b)
+		}
+		return r
 	case resp.StatusCode == 400 && ruleID == "linear-api-key" && strings.Contains(string(b), "AUTHENTICATION"):
 		// Linear answers a bad key with 400 and a GraphQL authentication error
 		return Result{Status: Rejected, Host: u.Host, Detail: "HTTP 400"}

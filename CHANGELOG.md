@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- **Whose key is it?** `scan --access` says whose each live key is and what it may do: GitHub and Slack scopes, the
+  AWS user, SendGrid and Hugging Face permissions and more. It reads the answer that `--verify` gets anyway and
+  sends nothing further. E-mail addresses are masked.
 - **Conditions for your own rules.** `"when": "entropy(secret) > 3.5 && !contains(path, '/fixtures/')"`
   drops matches that do not meet it. Types and names are checked when the config is loaded.
 - **Checks for your own rules.** `"verify"` describes one HTTPS request and the answers that mean a key is

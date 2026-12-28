@@ -54,7 +54,11 @@ func (v *Verifier) checkAWS(ctx context.Context, pair string) Result {
 		if xml.Unmarshal(b, &r) != nil || r.Arn == "" {
 			return Result{Status: Unknown, Host: host, Detail: "unexpected answer"}
 		}
-		return Result{Status: Live, Host: host, Detail: "HTTP 200"}
+		result := Result{Status: Live, Host: host, Detail: "HTTP 200"}
+		if v.Access {
+			result.Access = awsAccess(r.Arn).tidy(secret)
+		}
+		return result
 	case resp.StatusCode == 403:
 		return Result{Status: Rejected, Host: host, Detail: "HTTP 403"}
 	}
