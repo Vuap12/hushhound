@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- **Conditions for your own rules.** `"when": "entropy(secret) > 3.5 && !contains(path, '/fixtures/')"`
+  drops matches that do not meet it. Types and names are checked when the config is loaded.
+- **Checks for your own rules.** `"verify"` describes one HTTPS request and the answers that mean a key is
+  live or refused, so `--verify` covers internal services too. It is used only from a config named with
+  `--config`, never from one found in the scanned directory.
+
 ## [0.18.2] — 2026-12-26
 
 Bug fixes only. Formats do not change. Projects that were clean may get new findings, and an existing

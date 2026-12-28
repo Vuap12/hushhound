@@ -13,7 +13,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/shizukaprotect/hushhound/internal/expr"
 	"github.com/shizukaprotect/hushhound/internal/rules"
+	"github.com/shizukaprotect/hushhound/internal/verify"
 )
 
 // FileName is the config file hushhound looks for in the scanned directory.
@@ -31,6 +33,10 @@ type CustomRule struct {
 	Keywords    []string `json:"keywords"`
 	Group       int      `json:"group"`
 	Entropy     bool     `json:"entropy"`
+	// When is a condition (package expr) over secret, line and path that a match must meet.
+	When string `json:"when"`
+	// Verify is how --verify asks whether a match still works.
+	Verify *verify.Request `json:"verify"`
 }
 
 // Config is the parsed .hushhound.json.
@@ -46,6 +52,7 @@ type Config struct {
 	Custom      []CustomRule `json:"rules"`
 	MaxFileSize int64        `json:"max_file_size"`
 
+	verifiers  map[string]*verify.Request
 	allowPaths []*regexp.Regexp
 	allowRes   []*regexp.Regexp
 }
@@ -208,8 +215,23 @@ func (c *Config) Rules() ([]*rules.Rule, []*rules.PathRule, error) {
 		if desc == "" {
 			desc = cr.ID
 		}
+		when, err := condition(cr.When)
+		if err != nil {
+			return nil, nil, fmt.Errorf("rule %s: when: %w", cr.ID, err)
+		}
+		if cr.Verify != nil {
+			if err := cr.Verify.Compile(); err != nil {
+				return nil, nil, fmt.Errorf("rule %s: verify: %w", cr.ID, err)
+			}
+		}
 		if !off[cr.ID] {
-			content = append(content, &rules.Rule{ID: cr.ID, Description: desc, Severity: sev, Keywords: kw, Regex: re, Group: cr.Group, Entropy: cr.Entropy})
+			content = append(content, &rules.Rule{ID: cr.ID, Description: desc, Severity: sev, Keywords: kw, Regex: re, Group: cr.Group, Entropy: cr.Entropy, When: when})
+			if cr.Verify != nil {
+				if c.verifiers == nil {
+					c.verifiers = map[string]*verify.Request{}
+				}
+				c.verifiers[cr.ID] = cr.Verify
+			}
 		}
 	}
 	if len(content) == 0 && off[classifierID] {
@@ -222,6 +244,25 @@ func (c *Config) Rules() ([]*rules.Rule, []*rules.PathRule, error) {
 		}
 	}
 	return content, paths, nil
+}
+
+// Verifiers returns the checks of the custom rules by rule ID, once Rules has run. They send a
+// secret to a server the config names, so they are for a config the user chose, not for one that
+// a scanned repository brings along.
+func (c *Config) Verifiers() map[string]*verify.Request { return c.verifiers }
+
+// condition compiles a rule's "when"; an empty one gives nil.
+func condition(source string) (func(secret, line, path string) bool, error) {
+	if source == "" {
+		return nil, nil
+	}
+	e, err := expr.Compile(source, map[string]expr.Type{"secret": expr.String, "line": expr.String, "path": expr.String})
+	if err != nil {
+		return nil, err
+	}
+	return func(secret, line, path string) bool {
+		return e.Eval(expr.Vars{"secret": secret, "line": line, "path": path})
+	}, nil
 }
 
 // Glob turns a gitignore-style glob into a regexp over slash-separated paths:

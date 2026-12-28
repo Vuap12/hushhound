@@ -372,6 +372,9 @@ func (s *Scanner) ruleFindings(file string, lineNo int, text string, inTest bool
 		}
 		cols := columnCounter{text: text}
 		for _, m := range r.MatchLong(text, lower) {
+			if r.When != nil && !r.When(m.Secret, text, file) {
+				continue
+			}
 			if s.allowedValue(m.Secret) {
 				continue
 			}

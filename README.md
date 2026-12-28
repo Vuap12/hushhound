@@ -188,7 +188,7 @@ docker save myapp -o image.tar && hushhound scan image.tar   # every layer of an
 With `--verify`, each distinct key whose provider has a read-only identity or listing
 endpoint is sent to that provider, and only there, over HTTPS: `api.github.com/user`,
 `slack.com/api/auth.test`, `api.stripe.com/v1/balance`, `api.openai.com/v1/models` and so on,
-21 providers in all. An AWS access key ID is checked together with the nearest secret access key
+21 providers in all, plus the ones [your own rules](#conditions-and-checks-of-your-own-rules) name. An AWS access key ID is checked together with the nearest secret access key
 in the same file (within 20 lines), with a signed STS `GetCallerIdentity` call. Redirects are not followed, so a key cannot be forwarded elsewhere.
 Nothing is created or changed. At most 100 keys of each type are sent, the likeliest first, and
 hushhound says how many were not sent or got no answer. The answer is one of:
@@ -375,10 +375,50 @@ lines that were allowed, and rules that were switched off.
 | `disable` | Rule IDs to switch off (see `hushhound rules`); `ml-secret` switches the classifier off |
 | `allow.paths` | Files to skip, as gitignore-style globs; a leading `/` means the root of the scan (`/build/`). Only `*`, `**` and `?` are special: `[` stands for itself (`pages/[id].js`), and a pattern with `!` in front does not bring files back |
 | `allow.regexes` | Drop a finding when the secret matches one of these |
-| `rules` | Your own rules: `regex` is required, `group` picks the capture group holding the secret, lowercase `keywords` make it fast, `"entropy": true` also requires a random-looking value |
+| `rules` | Your own rules: `regex` is required, `group` picks the capture group holding the secret, lowercase `keywords` make it fast, `"entropy": true` also requires a random-looking value, `when` is a [condition](#conditions-and-checks-of-your-own-rules) a match must meet, `verify` tells `--verify` how to check a match |
 | `max_file_size` | Skip larger files, in bytes (default 5 MiB) |
 
 </details>
+
+### Conditions and checks of your own rules
+
+A regex often matches too much. `when` drops the matches that do not meet a condition, and `verify`
+lets `--verify` ask your own service whether a match still works:
+
+```json
+{
+  "rules": [
+    {
+      "id": "acme-api-key",
+      "regex": "\\bacme_[A-Za-z0-9]{32}\\b",
+      "keywords": ["acme_"],
+      "when": "entropy(secret) > 3.5 && !contains(path, '/fixtures/')",
+      "verify": {
+        "url": "https://api.acme.example/v1/me",
+        "headers": { "Authorization": "Bearer {secret}" },
+        "live": "status == 200 && json('user.active') == true",
+        "rejected": "status == 401"
+      }
+    }
+  ]
+}
+```
+
+| | |
+| --- | --- |
+| Values in `when` | `secret`, `line` (the text it is in), `path` |
+| Values in `live` and `rejected` | `status`, `body`, `json("a.b.0")` (one field of a JSON answer, `null` if missing) |
+| Functions | `len`, `entropy` (bits per character), `lower`, `contains`, `starts_with`, `ends_with`, `matches(text, "regex")` |
+| Operators | `&&` `\|\|` `!` `==` `!=` `<` `<=` `>` `>=` and parentheses; strings in `"` or `'` |
+
+A mistake in a condition is an error when the config is loaded. In `verify`, `method` is `GET` (default)
+or `POST` with a `body`; `{secret}` can be in the path, the query, a header or the body, never in the
+host. Only `https://` works, and redirects are not followed. Without `rejected`, 401 and 403 count as
+refused; an answer that meets neither condition is `unknown`.
+
+**`verify` works only in a config you name with `--config`.** hushhound ignores it in a
+`.hushhound.json` it finds in the scanned directory, and says so: otherwise a repository could have the
+secrets it is scanned for sent to any server.
 
 <details>
 <summary><b>Baseline for an existing repository</b></summary>

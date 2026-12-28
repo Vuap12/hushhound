@@ -377,3 +377,34 @@ func TestWhatTheConfigSilencedIsSaid(t *testing.T) {
 		t.Errorf("exit %d, stderr %q", code, errs)
 	}
 }
+
+// A scanned repository can bring a config along. Its rules apply, but it must not get to say where
+// secrets are sent.
+func TestOnlyAChosenConfigSendsKeys(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// nothing listens on port 1, so a check that runs ends as "unknown"
+	cfg := write(".hushhound.json", `{"disable": ["ml-secret"], "rules": [{"id": "corp", "regex": "corp_[a-z0-9]+", "when": "len(secret) > 8 && !starts_with(line, \"#\")",
+		"verify": {"url": "https://127.0.0.1:1/{secret}", "live": "status == 200"}}]}`)
+	write("a.txt", "x corp_abc123\n# corp_abc456\ny corp_abc\n")
+	_, out, errs := runCLI("scan", "--no-git", "--verify", "--format", "json", dir)
+	if strings.Count(out, `"rule": "corp"`) != 1 || !strings.Contains(out, `"line": 1`) {
+		t.Errorf("the condition was not applied:\n%s", out)
+	}
+	if strings.Contains(out, "verification") || !strings.Contains(errs, "were not used") {
+		t.Errorf("the repository's own config was asked where to send a key:\n%s%s", out, errs)
+	}
+	_, out, errs = runCLI("scan", "--no-git", "--verify", "--config", cfg, "--format", "json", dir)
+	if !strings.Contains(out, `"verification": "unknown"`) || !strings.Contains(out, `"verified_by": "127.0.0.1:1"`) || strings.Contains(errs, "were not used") {
+		t.Errorf("a config named on the command line was not used:\n%s%s", out, errs)
+	}
+	if _, out, _ = runCLI("scan", "--no-git", "--config", cfg, "--format", "json", dir); strings.Contains(out, "verification") {
+		t.Errorf("a key was checked without --verify:\n%s", out)
+	}
+}
