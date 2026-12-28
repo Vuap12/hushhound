@@ -111,7 +111,7 @@ jobs:
         with:
           persist-credentials: false
       - id: hh
-        uses: shizukaprotect/hushhound@v0
+        uses: shizukaprotect/hushhound@v0 # zizmor: ignore[unpinned-uses] this job tests the moving tag itself
         with:
           sarif-file: ""
           # test files hold fake secrets on purpose; they are reported as low
